@@ -53,6 +53,12 @@ class AccCloudEventStream:
     async def async_stop(self) -> None:
         """Stop background work and release subscribers."""
         self._stopping = True
+        self._publish_update(
+            {
+                "type": "stream_stopped",
+                "scopes": [],
+            }
+        )
         for task in self._tasks:
             task.cancel()
         for task in self._tasks:

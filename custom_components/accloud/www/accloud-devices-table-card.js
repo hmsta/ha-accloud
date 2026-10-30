@@ -25,6 +25,9 @@ class AccCloudDevicesTableCard extends HTMLElement {
     this._refreshTimer = null;
     this._pollTimer = null;
     this._liveRefreshTimer = null;
+    this._liveRetryTimer = null;
+    this._liveRetryDelayMs = 1500;
+    this._liveRecoveryPending = false;
     this._lastLiveRefresh = 0;
     this._liveUnsubscribe = null;
     this._liveSubscriptionPending = null;
@@ -551,12 +554,20 @@ class AccCloudDevicesTableCard extends HTMLElement {
     if (!this.isConnected || !this._hass || !this._config || this._liveSubscriptionPending) return;
     if (typeof this._hass.connection?.subscribeMessage !== "function") return;
     const generation = this._liveSubscriptionGeneration;
+    let subscriptionGeneration = generation;
     const pending = (async () => {
       const entryId = await this._entryId();
-      if (!entryId || !this.isConnected || !this._hass || generation !== this._liveSubscriptionGeneration) return;
+      if (!entryId) {
+        if (this.isConnected && generation === this._liveSubscriptionGeneration) {
+          this._liveRecoveryPending = true;
+          this._backoffLiveSubscriptionRetry();
+        }
+        return;
+      }
+      if (!this.isConnected || !this._hass || generation !== this._liveSubscriptionGeneration) return;
       if (this._liveUnsubscribe && this._liveSubscriptionEntryId === entryId) return;
       this._unsubscribeLiveUpdates();
-      const subscriptionGeneration = this._liveSubscriptionGeneration;
+      subscriptionGeneration = this._liveSubscriptionGeneration;
       const unsubscribe = await this._hass.connection.subscribeMessage(
         (event) => this._handleLiveUpdate(event),
         { type: "accloud/subscribe_updates", entry_id: entryId },
@@ -567,10 +578,21 @@ class AccCloudDevicesTableCard extends HTMLElement {
       }
       this._liveUnsubscribe = unsubscribe;
       this._liveSubscriptionEntryId = entryId;
+      this._liveRetryDelayMs = 1500;
+      if (this._liveRecoveryPending) {
+        this._liveRecoveryPending = false;
+        this._scheduleFetch(true);
+      }
     })();
     this._liveSubscriptionPending = pending;
     pending
-      .catch((err) => console.debug("AccCloud live updates unavailable; polling remains active", err))
+      .catch((err) => {
+        if (!this.isConnected || subscriptionGeneration !== this._liveSubscriptionGeneration) return;
+        console.debug("AccCloud live updates unavailable; polling remains active", err);
+        this._liveRecoveryPending = true;
+        this._invalidateAutoResolvedEntry();
+        this._backoffLiveSubscriptionRetry();
+      })
       .finally(() => {
         if (this._liveSubscriptionPending === pending) this._liveSubscriptionPending = null;
       });
@@ -578,6 +600,8 @@ class AccCloudDevicesTableCard extends HTMLElement {
 
   _unsubscribeLiveUpdates() {
     this._liveSubscriptionGeneration += 1;
+    if (this._liveRetryTimer) window.clearTimeout(this._liveRetryTimer);
+    this._liveRetryTimer = null;
     this._releaseLiveSubscription(this._liveUnsubscribe);
     this._liveUnsubscribe = null;
     this._liveSubscriptionEntryId = "";
@@ -596,6 +620,14 @@ class AccCloudDevicesTableCard extends HTMLElement {
   }
 
   _handleLiveUpdate(event) {
+    const eventEntryId = String(event?.entry_id || "");
+    if (event?.type === "stream_stopped" && (!eventEntryId || eventEntryId === this._liveSubscriptionEntryId)) {
+      this._liveRecoveryPending = true;
+      this._liveRetryDelayMs = 1500;
+      this._unsubscribeLiveUpdates();
+      this._scheduleLiveSubscriptionRetry();
+      return;
+    }
     const scopes = Array.isArray(event?.scopes) ? event.scopes : [];
     if (!scopes.includes(this._responseKey())) return;
     if (this._liveRefreshTimer) return;
@@ -605,6 +637,25 @@ class AccCloudDevicesTableCard extends HTMLElement {
       this._lastLiveRefresh = Date.now();
       if (this.isConnected) this._scheduleFetch(true);
     }, wait);
+  }
+
+  _scheduleLiveSubscriptionRetry() {
+    if (this._liveRetryTimer || !this.isConnected) return;
+    this._liveRetryTimer = window.setTimeout(() => {
+      this._liveRetryTimer = null;
+      this._ensureLiveSubscription();
+    }, this._liveRetryDelayMs);
+  }
+
+  _backoffLiveSubscriptionRetry() {
+    this._scheduleLiveSubscriptionRetry();
+    this._liveRetryDelayMs = Math.min(this._liveRetryDelayMs * 2, this._autoRefreshMs());
+  }
+
+  _invalidateAutoResolvedEntry() {
+    if (this._config?.entry_id) return;
+    this._entryResolving = null;
+    this._resolvedEntryId = "";
   }
 
   async _entryId() {
