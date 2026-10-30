@@ -360,6 +360,8 @@ async def websocket_set_location_state(
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.require_admin
+@websocket_api.async_response
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "accloud/set_location_resident_password",
@@ -368,14 +370,12 @@ async def websocket_set_location_state(
         vol.Required("password"): vol.All(str, vol.Length(min=8)),
     }
 )
-@websocket_api.async_response
 async def websocket_set_location_resident_password(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
     """Change the resident login password for one AccCloud location."""
-    connection.require_admin()
     client = _client_for_entry(hass, msg["entry_id"])
     if client is None:
         connection.send_error(msg["id"], "not_found", "Unknown AccCloud config entry")
