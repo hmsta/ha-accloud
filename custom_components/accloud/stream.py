@@ -53,6 +53,7 @@ class AccCloudEventStream:
     async def async_stop(self) -> None:
         """Stop background work and release subscribers."""
         self._stopping = True
+        self.connected = False
         self._publish_update(
             {
                 "type": "stream_stopped",
@@ -66,6 +67,11 @@ class AccCloudEventStream:
                 await task
         self._tasks.clear()
         self._update_callbacks.clear()
+
+    @property
+    def stopping(self) -> bool:
+        """Return whether this stream is shutting down."""
+        return self._stopping
 
     def _create_task(
         self,

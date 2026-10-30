@@ -28,6 +28,7 @@ class AccCloudDevicesTableCard extends HTMLElement {
     this._liveRetryTimer = null;
     this._liveRetryDelayMs = 1500;
     this._liveRecoveryPending = false;
+    this._liveStreamConnected = false;
     this._lastLiveRefresh = 0;
     this._liveUnsubscribe = null;
     this._liveSubscriptionPending = null;
@@ -93,7 +94,7 @@ class AccCloudDevicesTableCard extends HTMLElement {
   set hass(hass) {
     const firstUpdate = !this._hass;
     this._hass = hass;
-    if (firstUpdate || Date.now() - this._lastFetch >= this._autoRefreshMs()) {
+    if (firstUpdate || (!this._liveStreamConnected && Date.now() - this._lastFetch >= this._autoRefreshMs())) {
       this._scheduleFetch(firstUpdate);
     }
     if (firstUpdate) this._restartPollTimer();
@@ -541,10 +542,10 @@ class AccCloudDevicesTableCard extends HTMLElement {
   _restartPollTimer() {
     if (this._pollTimer) window.clearTimeout(this._pollTimer);
     this._pollTimer = null;
-    if (!this.isConnected || !this._config || !this._hass) return;
+    if (!this.isConnected || !this._config || !this._hass || this._liveStreamConnected) return;
     this._pollTimer = window.setTimeout(() => {
       this._pollTimer = null;
-      this._scheduleFetch();
+      if (!this._liveStreamConnected) this._scheduleFetch();
       this._ensureLiveSubscription();
       this._restartPollTimer();
     }, this._autoRefreshMs());
@@ -605,6 +606,7 @@ class AccCloudDevicesTableCard extends HTMLElement {
     this._releaseLiveSubscription(this._liveUnsubscribe);
     this._liveUnsubscribe = null;
     this._liveSubscriptionEntryId = "";
+    this._setLiveStreamConnected(false);
   }
 
   _releaseLiveSubscription(unsubscribe) {
@@ -621,12 +623,25 @@ class AccCloudDevicesTableCard extends HTMLElement {
 
   _handleLiveUpdate(event) {
     const eventEntryId = String(event?.entry_id || "");
-    if (event?.type === "stream_stopped" && (!eventEntryId || eventEntryId === this._liveSubscriptionEntryId)) {
+    const activeEntryId = String(this._liveSubscriptionEntryId || this._config?.entry_id || this._resolvedEntryId || "");
+    if (eventEntryId && activeEntryId && eventEntryId !== activeEntryId) return;
+    if (event?.type === "stream_status") {
+      this._setLiveStreamConnected(event?.connected === true);
+      return;
+    }
+    if (event?.type === "stream_disconnected") {
+      this._setLiveStreamConnected(false);
+      return;
+    }
+    if (event?.type === "stream_stopped") {
       this._liveRecoveryPending = true;
       this._liveRetryDelayMs = 1500;
       this._unsubscribeLiveUpdates();
       this._scheduleLiveSubscriptionRetry();
       return;
+    }
+    if (event?.type === "stream_ready" || event?.type === "changes_available") {
+      this._setLiveStreamConnected(true);
     }
     const scopes = Array.isArray(event?.scopes) ? event.scopes : [];
     if (!scopes.includes(this._responseKey())) return;
@@ -650,6 +665,16 @@ class AccCloudDevicesTableCard extends HTMLElement {
   _backoffLiveSubscriptionRetry() {
     this._scheduleLiveSubscriptionRetry();
     this._liveRetryDelayMs = Math.min(this._liveRetryDelayMs * 2, this._autoRefreshMs());
+  }
+
+  _setLiveStreamConnected(connected) {
+    const next = connected === true;
+    if (this._liveStreamConnected === next) {
+      if (!next && !this._pollTimer) this._restartPollTimer();
+      return;
+    }
+    this._liveStreamConnected = next;
+    this._restartPollTimer();
   }
 
   _invalidateAutoResolvedEntry() {

@@ -76,6 +76,9 @@ mobile_page_size: 10
 refresh_interval_ms: 60000
 ```
 
+`refresh_interval_ms` controls fallback polling while the live AccCloud stream
+is unavailable. A connected stream disables periodic table polling.
+
 Use fixed server-side filters and the optional display controls for a compact
 read-only list. This example shows every offline AC with only its combined
 location/room name and status:

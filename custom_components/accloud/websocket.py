@@ -71,7 +71,7 @@ def websocket_subscribe_updates(
         if isinstance(entry_data, dict)
         else None
     )
-    if not isinstance(stream, AccCloudEventStream):
+    if not isinstance(stream, AccCloudEventStream) or stream.stopping:
         connection.send_error(
             msg["id"], "not_found", "Unknown AccCloud config entry"
         )
@@ -85,6 +85,15 @@ def websocket_subscribe_updates(
         forward_event
     )
     connection.send_result(msg["id"])
+    connection.send_event(
+        msg["id"],
+        {
+            "type": "stream_status",
+            "entry_id": msg["entry_id"],
+            "connected": stream.connected,
+            "scopes": [],
+        },
+    )
 
 
 @websocket_api.websocket_command(
