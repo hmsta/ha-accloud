@@ -112,7 +112,7 @@ class AccCloudEventStream:
                         )
                         self._request_refresh({"summary"})
                         continue
-                    if message_type != "device_changed":
+                    if message_type not in {"device_changed", "location_changed"}:
                         continue
                     scopes = {
                         str(scope)

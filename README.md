@@ -48,6 +48,10 @@ type: custom:accloud-devices-table-card
 type: custom:accloud-locations-table-card
 ```
 
+The locations card shows **Occupancy** by default on desktop and mobile.
+**Away Mode** and **Occupancy Lock** can be enabled in the column picker. The
+YAML column keys are `occupancy`, `away`, and `occupancy_locked`.
+
 The location card's **Online ACs** count opens all devices at that location, while
 **On ACs** opens only its powered-on devices. By default it navigates to a sibling
 dashboard view named `aircon-devices`. Set an explicit local Home Assistant path

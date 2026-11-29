@@ -15,6 +15,9 @@ class AccCloudLocationsTableCard extends AccCloudBaseTableCard {
       ["name", "Name", (row, index) => this._locationButton(row, index, "name")],
       ["remark", "Remark"],
       ["type", "Type"],
+      ["occupancy", "Occupancy"],
+      ["away", "Away Mode"],
+      ["occupancy_locked", "Occupancy Lock"],
       ["assigned", "Assigned ACs"],
       ["online", "Online ACs", (row) => this._deviceCountLink(row, "online")],
       ["on", "On ACs", (row) => this._deviceCountLink(row, "on")],
@@ -35,22 +38,30 @@ class AccCloudLocationsTableCard extends AccCloudBaseTableCard {
   }
 
   _defaultColumns() {
-    return ["number", "name", "remark", "type", "online", "on", "est_watts", "today", "week", "month", "last_activity", "details"];
+    return ["number", "name", "remark", "type", "occupancy", "online", "on", "est_watts", "today", "week", "month", "last_activity", "details"];
   }
 
   _defaultMobileColumns() {
-    return ["online", "on", "est_watts", "today", "last_activity", "details"];
+    return ["occupancy", "online", "on", "est_watts", "today", "last_activity", "details"];
   }
 
   _preferenceVersion() {
-    return 4;
+    return 5;
+  }
+
+  _migrateColumns(columns, version, defaults) {
+    const migrated = super._migrateColumns(columns, version, defaults);
+    return version < 5 ? this._withNewDefaultColumns(migrated, defaults, ["occupancy"]) : migrated;
   }
 
   _migrateMobileColumns(columns, version, defaults) {
     const migrated = super._migrateMobileColumns(columns, version, defaults);
-    const oldDefaults = ["number", "name", "online", "on", "est_watts", "today", "last_activity", "details"];
-    if (version < 4 && oldDefaults.length === migrated.length && oldDefaults.every((key, index) => migrated[index] === key)) {
-      return [...defaults];
+    if (version < 4) {
+      const oldDefaults = ["number", "name", "online", "on", "est_watts", "today", "last_activity", "details"];
+      const previous = migrated.filter((key) => key !== "occupancy");
+      if (oldDefaults.length === previous.length && oldDefaults.every((key, index) => previous[index] === key)) {
+        return [...defaults];
+      }
     }
     return migrated;
   }
