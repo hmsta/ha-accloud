@@ -7,6 +7,12 @@ class AccCloudLocationsTableCard extends AccCloudBaseTableCard {
     return { type: "custom:accloud-locations-table-card" };
   }
 
+  _styles() {
+    return `${super._styles()}<style>
+      .pill.partial { background: #ffedd5; color: #92400e; }
+    </style>`;
+  }
+
   _columnDefs() {
     if (this._columnDefsCache) return this._columnDefsCache;
     this._columnDefsCache = [
